@@ -28,7 +28,12 @@ for dtype in fp16 bf16; do
   sha256sum -c "$offline/$dtype.inputs.sha256"
   grep -q 'hir.custom.*i64, i64).*outs.*address_space<cbuf>' "$offline/$dtype.passes.log"
   npu-smi info -t proc-mem -i "$device" -p 0 >"$logs/$dtype.occupancy.log"
-  grep -q 'No process in device' "$logs/$dtype.occupancy.log"
+  if [[ ${R13_ALLOW_SHARED_DEVICE:-0} == 1 ]]; then
+    npu-smi info -t health -i "$device" | grep -Eq 'Health Status[[:space:]]*:[[:space:]]*OK$'
+    npu-smi info -t usages -i "$device" | awk -F: '/NPU Utilization/ {seen=1; low=($2+0 <= 10)} END {exit !(seen && low)}'
+  else
+    grep -q 'No process in device' "$logs/$dtype.occupancy.log"
+  fi
   export R11_DTYPE="$dtype"
   export TRITON_CACHE_DIR=$(mktemp -d "$logs/cache-$dtype.XXXXXX")
   timeout -k 5 100 "$python" -u "$script" >"$logs/$dtype.device.log" 2>&1

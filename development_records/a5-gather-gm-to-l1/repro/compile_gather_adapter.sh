@@ -16,7 +16,7 @@ source "$cann/set_env.sh"
 set -u
 ulimit -c 0
 sha256sum "$tools/bin/bishengir-compile" "$gather" "$libdevice" "$input" >"$output.inputs.sha256"
-"$tools/bin/bishengir-compile" "$input" --target=Ascend950DT_9582 \
+"$tools/bin/bishengir-compile" "$input" --target="${R13_TARGET:-Ascend950DT_9582}" \
   --enable-legacy-insert-load-store-for-mix-cv=False --enable-auto-multi-buffer=False \
   --enable-auto-bind-sub-block=True --enable-optimized-metaop=True --disable-ffts \
   --link-aicore-bitcode="$gather" --enable-auto-blockify-loop \

@@ -50,6 +50,12 @@ See R13_A5_RESTORE_REPORT.md for verified components and the remaining validatio
 
 The x86_64 CANN 9.2.1 package supplies ten consumer link assets in its AscendNPU-IR 2.0.0 payload. Stage the verified project-local files with `CANN_BISHENGIR_LIB`. The FlagTree producer and device bitcode are already built. Three isolated CPU-side TTIR checks reproduced heap corruption. Keep the public c310 gate and run device replay only after the offline ABI check and a fresh idle-device check.
 
-The R13 consumer build completed. Eight offline cases produced ELF for both dtypes and shapes, using the standalone AIC asset and the formal c310 bundle. The final IR confirms the same rank-4 CBUF for the Gather output and MMAD B operand, with two i64 Gather scalars. The serial replay commands in RESTORE_A5.md use the validated local artifacts. Resume device replay when an assigned card reports healthy and idle.
+The R13 consumer build completed. Eight offline cases produced ELF for both dtypes and shapes, using the standalone AIC asset and the formal c310 bundle. The final IR confirms the same rank-4 CBUF for the Gather output and MMAD B operand, with two i64 Gather scalars. The serial replay commands in RESTORE_A5.md use the validated local artifacts. The later 950PR replay result is recorded below.
 
-Three fresh-process FP16 compile-only probes kept the normal JIT stages and the process-local diagnostic admission. None produced ELF. Exit codes were 137, 124 and 124, with a segmentation fault in the first and allocator corruption in the other two. The device replay matrix is still pending because the assigned cards had no idle candidate.
+Three fresh-process FP16 compile-only probes kept the normal JIT stages and the process-local diagnostic admission. None produced ELF. Exit codes were 137, 124 and 124, with a segmentation fault in the first and allocator corruption in the other two. The initial device replay was deferred until shared low-load use was approved.
+
+## R14 · Review candidates and PR hardware validation
+
+Ascend950PR_9579 adapter replay passed all 24 groups and 72 synchronized launches with maximum absolute error 0.0. The BF16 32×64 retry supplied the final six groups. Do not rerun this matrix for PR preparation. See R13_A5_RESTORE_REPORT.md for the local candidate commits, proposed PR descriptions, and the separation between hardware replay and normal JIT.
+
+For performance, use the manual command in RESTORE_A5.md. The legacy UB route writes through GM workspace and its 950PR offline ELF is available. Treat shared-device timings as preliminary.

@@ -11,6 +11,7 @@ parser.add_argument("output", type=Path)
 parser.add_argument("--producer-syntax", action="store_true")
 parser.add_argument("--tile", type=int, choices=(16, 32), default=16)
 parser.add_argument("--cols", type=int, choices=(32, 64), default=32)
+parser.add_argument("--target", default="Ascend950DT_9582")
 args = parser.parse_args()
 element, suffix = ("f16", "half") if args.dtype == "fp16" else ("bf16", "bf16")
 bitcode = json.dumps(str(args.bitcode.resolve(strict=True)))
@@ -20,7 +21,7 @@ source = f"memref<{n}x{d}x{element}, strided<[{d}, 1]>>"
 indices = f"memref<{n}x1xi32, strided<[1, 1]>>"
 result = f"tensor<{n}x{n}xf32>"
 result_type = f" to {tile}" if args.producer_syntax else ""
-args.output.write_text(f"""module attributes {{hacc.target = #hacc.target<"Ascend950DT_9582">}} {{
+args.output.write_text(f"""module attributes {{hacc.target = #hacc.target<{json.dumps(args.target)}>}} {{
   func.func @gather_gm_to_l1_dot_kernel(
       %lock: memref<?xi8>, %workspace: memref<?xi8>,
       %rows: memref<?x{element}>, %indices: memref<?xi32>,

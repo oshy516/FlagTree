@@ -30,9 +30,29 @@
 | LLVM 19 patched consumer | 增量构建退出码 0。实际执行工作区内的 `bishengir-opt` 和 `bishengir-compile` 均报告 BiShengIR 2.0.0、compiler `efb7141581c0` 和 LLVM 19.1.7 `06913395ef8a`。两套工具及十个库均通过本轮 SHA256 校验；构建前缀的库链接解析到项目内的 CANN 提取目录。 |
 | TCB、Split、PlanMemory、CustomOp lowering ABI | 通过。独立 TCB fixture 标记 Gather 的 CBUF，八份 pass dump 均覆盖 TCB、Split 和 PlanMemoryRegBase。最终 Gather 输出与 MMAD 的 B 输入为同一个 CBUF SSA 值，两个标量均为 i64。16×32 的 NZ 形状为 2×1×16×16，32×64 为 4×2×16×16。唯一的 ND2NZ 转换 query 输入，未观察到 Gather 输出的 GM 中转。 |
 | FP16/BF16 完整离线链接 | 通过。FP16/BF16 × 16×32/32×64 × 独立 AIC 资产/正式 c310 包，八个合成用例均生成可校验的目标 ELF。正式包同时包含 Mix 导出，本轮合成用例覆盖 AIC 执行路径。 |
-| adapter 实机回放 | 未运行。设备枚举映射为逻辑 0/1/2 对应物理 0/1/2，三张卡均显示 `Ascend950PR`。最近一轮检查三张卡均有进程，两张卡报告 `Alarm`。0、1、2 号卡均已确认分配；重复检查均未找到健康且空闲的卡。已有两种尺寸的 generic adapter 和对应离线校验文件，实机运行命令见 RESTORE_A5.md。 |
+| adapter 实机回放 | **通过**。Ascend950PR_9579 / CANN 9.2.1，物理卡 2 映射为逻辑卡 0。用同一工具链为该 target 重新生成四份 ELF。四种 dtype/尺寸组合各覆盖六种索引，24/24 组通过，共 72 次执行及同步，最大绝对误差均为 0.0。 |
 | 普通 Python/JIT | 三次无设备 TTIR 探针使用独立 Python 进程和空缓存，均出现 glibc 堆损坏报错并返回超时码 124。第 1 次在到达 TTIR 边界后报错，第 2、3 次未打印到达标记。另三次保留标准编译阶段的 FP16 正式 JIT 编译探针使用独立进程和空缓存，进程内临时放行 c310。三次均未生成 ELF，退出码依次为 137、124、124。第 1 次段错误后由超时器强制结束，第 2 次报告 PassManager 错误及 double free/corruption，第 3 次报告 corrupted size。探针未启动设备。 |
 
-设备验收矩阵为 FP16/BF16 × `(16,32)`、`(32,64)` × 连续、离散、混合、重复、逆序、边界索引 × 3 次，共 72 次。各结果应与 PyTorch 参考比较，按每组 3 次的最大绝对误差记录。本轮实机误差无样本，无法报告数值。c310 公共门控保留。
+记录来自 `build/r13-pr/manual-20261130-112728/` 和 `build/r13-pr/bf16-32x64-retry-20261130-114419.log`。首轮 BF16 32×64 未产生 PASS，采用单独补测的六条 PASS，用户确认退出码为 0。每条 PASS 在三次同步和 PyTorch 比较完成后记录该组最大绝对误差。c310 公共门控保留。
 
-本轮迁移已独立复现构建与离线 ABI。实机回归仍待健康空闲卡，正式 JIT 编译稳定性复测未通过。
+## R14 双仓 PR 候选
+
+### AscendNPU-IR
+
+- **标题** `[HIVM] fix: Preserve A5 Gather output in CBUF`
+- **候选** `pr/r14-gather-l1-compiler`，提交 `a12c79dca4ff7ae9cbdad3f61ceb807ad908f8bf`。目标为 `Ascend/AscendNPU-IR:release/v2.0.x`，整理基线 `f94ebe365e88f7b22c79172cc10c42bd60e4d66b`。
+- **描述** 在 Ascend950 上标记 MTE2 CustomOp 的 L1 目标为 TCB。仅融合同块、单一使用者、静态整砖且连续、无填充的 FP16/BF16 Gather ND2NZ。将两个 i32 标量扩展为 i64，由设备函数写入最终四维 NZ/CBUF，让 MMAD 继续消费该缓冲区。MixCV 识别已布局的 rank-4 L1 Gather 目标；常规 A3 二维 ABI 保持原路径。
+- **来源审查** GitCode 开发 HEAD `3f8c7c37420ecbd366ddf7484fc24933d23a55a4` 包含相同方向的 TCB、折叠和 propagation，同时带独立 `PromoteL1Gather` 实现，整体 diff 与验收 patch 不等价。候选直接使用验收的 `pinned-compiler` 和 `r11-gather-cbuf-abi` 功能补丁，独立于构建兼容性补丁。
+- **测试** 新增正例检查 TCB、两个 i64、同一个四维 CBUF 被 MMAD 消费，以及沿途无 Gather ND2NZ/GM。未知 symbol 和 Ascend910B1 反例保留原路径。三段 FileCheck 使用已验收的 patched consumer 运行通过。目标分支候选应用检查通过，候选未重建。
+
+### FlagTree Draft
+
+- **标题** `[Draft][Ascend] Package the A5 Gather GM-to-L1 device implementation`
+- **候选** `pr/r14-gather-l1-flagtree`，提交 `bf72bf014910a9ad9211b2feb3588e36fd6c2400`。代码基于验收的 v3.6 PR #1767 历史 head `e27584c7977d8f0818d50e8115a7308552042a0b`。Draft 应叠在 #1767 集成分支，集成完成后目标为 `flagos-ai/FlagTree:main`。当前 #1767 head 已推进，发布前需核对基线。
+- **描述** c310 使用 AscendC ND2NZ 并在返回前同步 MTE2，CMake 和手工脚本均打包 Gather。FP16/BF16 继续使用原 i64 标量及四维 CBUF 设备签名，正式包具备 AIC-only 与 Mix 四个入口。c220 保留原设备实现。Draft 明确依赖上述 AscendNPU-IR PR，公共 c310 门控保持关闭，正式 JIT 稳定性仍待解决。
+- **测试** 已有正式包入口核验、DT 的 8 个离线链接用例、PR 的 4 个离线 ELF 和 24/24 组实机 adapter 回放。候选仅改设备实现和两处打包入口；记录、恢复脚本及通用 adapter serializer 留在开发分支。候选未做单独整包重建或 A3 实机测试。
+
+## 剩余验收
+
+- **性能** 新 MixCV 处理 UB 基线时在 Split 后留下未写入的 CBUF 分配，触发 `read before first write`。同一 950PR FP16 16×32 UB fixture 使用 legacy MixCV 生成 ELF，最终 IR 显示 UB 写入 GM workspace，AIC 再加载到 L1。手工对照比较这条 legacy 路径和直接 GM→L1，包含相同 MMAD。benchmark 命令见 RESTORE_A5.md。尚无实机性能数据。
+- **独立 JIT 问题** 历史 PR #1767 的普通 `tl.dot` 日志已经记录 `double free or corruption`，证明该症状曾在没有 Gather 的普通算子中出现。R14 使用现有 950PR producer 对普通 `tl.dot` 做三次无设备编译探针，退出码均为 124，未得到新的 allocator 诊断或 ELF。两次环境的结果不能定位同一根因。

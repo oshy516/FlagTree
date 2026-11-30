@@ -1,6 +1,8 @@
 import ast
 import os
 import re
+import statistics
+import time
 import torch
 import torch_npu
 from pathlib import Path
@@ -34,6 +36,10 @@ else:
     torch.npu.set_device(0)
     target = triton.runtime.driver.active.get_current_target()
 assert target.arch.startswith("Ascend950"), target
+expected_target = os.environ.get("R13_TARGET")
+if not producer_only and expected_target:
+    assert target.arch == expected_target, (target.arch, expected_target)
+    print("RUNTIME_TARGET", target.arch, flush=True)
 triton.runtime.driver.set_active(types.SimpleNamespace(get_current_target=lambda: target))
 class CompileOnlyDeviceQuery:
     def has_device_limit(self):
@@ -89,11 +95,13 @@ assert '"hivm.hir.custom"' in captured_ir and '"bufferization.to_tensor"' in cap
 captured_ir, count = re.subn(r'bitcode = "[^"]+"',
                              lambda match: f'bitcode = "{bundle}"', captured_ir)
 assert count == 1
+legacy_ub = os.environ.get("R14_BENCHMARK") == "ub-workspace"
 if dtype_name == "bf16":
     captured_ir = captured_ir.replace("f16", "bf16").replace(
         "custom_gather_gm_to_l1_half", "custom_gather_gm_to_l1_bf16")
 assert 'mix_mode = "mix"' in captured_ir
-captured_ir = captured_ir.replace('mix_mode = "mix"', 'mix_mode = "aic"')
+if not legacy_ub:
+    captured_ir = captured_ir.replace('mix_mode = "mix"', 'mix_mode = "aic"')
 ASTSource.make_ir = lambda *args, **kwargs: captured_ir
 compiler.make_ttir = lambda src, metadata, options: src
 assert "hacc.program_grid_transforms" not in captured_ir and "hacc.coalesce_" not in captured_ir
@@ -102,7 +110,7 @@ def replay_adapter(src, metadata, options):
                     row_coalescing_applied=False, has_auto_blockify_blacklist_op=False)
     return captured_ir
 compiler.ttir_to_linalg = replay_adapter
-print("Captured FP16 16x32 adapter replay; standard bytecode, device compiler and launcher", flush=True)
+print("Adapter replay using standard bytecode, device compiler and launcher", flush=True)
 dtypes = {"fp16": (torch.float16, triton.language.float16),
           "bf16": (torch.bfloat16, triton.language.bfloat16)}
 tile = int(os.environ.get("R12_TILE_SIZE", "16"))
@@ -122,18 +130,36 @@ for dtype, tl_dtype in [dtypes[dtype_name]]:
                              ("repeated", torch.arange(tile) // 2),
                              ("reverse", torch.arange(tile - 1, -1, -1)),
                              ("boundary", torch.tensor([0, rows - 1]).repeat(tile // 2))]:
+            if os.environ.get("R14_BENCHMARK") and pattern != "mixed":
+                continue
             index = ids.int().reshape(tile, 1).npu()
             result = torch.full((tile, tile), float("nan"), dtype=torch.float32, device="npu")
             expected = query_cpu.float() @ src_cpu[ids].float().T
             print("GATHER_CASE", dtype, tile, cols, pattern, flush=True)
+            def launch():
+                return fn[(1,)](src, index, query, result, NUM_ROWS=rows, TILE_SIZE=tile, D=cols,
+                                DTYPE=tl_dtype, enable_legacy_insert_load_store_for_mix_cv=legacy_ub)
+
             max_abs_error = 0.0
             for _ in range(3):
                 result.fill_(float("nan"))
-                kernel = fn[(1,)](src, index, query, result, NUM_ROWS=rows, TILE_SIZE=tile, D=cols,
-                                 DTYPE=tl_dtype, enable_legacy_insert_load_store_for_mix_cv=False)
+                kernel = launch()
                 torch.npu.synchronize()
                 actual = result.cpu()
                 torch.testing.assert_close(actual, expected, rtol=1e-3, atol=1e-3)
                 max_abs_error = max(max_abs_error, (actual - expected).abs().max().item())
             assert kernel.asm["npubin"].startswith(b"\x7fELF")
             print("GATHER_DEVICE_PASS", True, max_abs_error, flush=True)
+            if mode := os.environ.get("R14_BENCHMARK"):
+                for _ in range(5):
+                    launch()
+                torch.npu.synchronize()
+                samples = []
+                for _ in range(7):
+                    start = time.perf_counter()
+                    for _ in range(20):
+                        launch()
+                    torch.npu.synchronize()
+                    samples.append((time.perf_counter() - start) * 1e6 / 20)
+                print(f"GATHER_BENCH {mode} median_us={statistics.median(samples):.3f} "
+                      f"samples_us={[round(sample, 3) for sample in samples]}", flush=True)

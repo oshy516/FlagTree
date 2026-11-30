@@ -83,3 +83,16 @@ for shape in 16x32 32x64; do
       "$R13/build/r13-offline/$shape/standalone" "$DEVICE_LOGS/$shape" "$NPU_ID" || break
 done
 ```
+
+### R14 manual performance comparison on Ascend950PR_9579
+
+From the A5 terminal, run this after the correctness matrix passes. The script uses physical device 2 with low-load health checks and runs the two variants serially. It verifies correctness before timing each variant. The baseline uses legacy MixCV and routes the UB result through GM workspace before L1. Both variants include MMAD.
+
+```bash
+cd "$HOME/workspace/r13-a5"
+bash FlagTree/development_records/a5-gather-gm-to-l1/repro/benchmark_r14_gather.sh \
+  "$PWD" "$HOME/.venvs/tla-build-A/bin/python" \
+  /data/mcl/Ascend-9.2.1/cann-9.2.1
+```
+
+The script records FP16 16×32 with mixed indices in `build/r13-pr/benchmark-*/summary.log`. It reports the median of seven batches of 20 launches after warm-up. Each batch includes host dispatch and one device synchronization. Treat these shared-device timings as preliminary.
