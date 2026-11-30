@@ -43,7 +43,7 @@ case "$mode" in
       git -C "$src" submodule update --init third-party/llvm-project
     fi
     [[ $(git -C "$llvm" rev-parse HEAD) == "$llvm19" ]]
-    for patch in pinned-compiler r7-matmul-namespace r8-arith-aptype-gcc r9-static-link r11-gather-cbuf-abi; do
+    for patch in pinned-compiler r7-matmul-namespace r8-arith-aptype-gcc r9-static-link r11-gather-cbuf-abi r13-skew-shape-dependency; do
       patch="$records/patches/$patch.patch"
       if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
         git -C "$src" apply --check "$patch"
@@ -67,9 +67,15 @@ case "$mode" in
       -DBISHENGIR_BUILD_TEMPLATE=OFF
     cmake --build "$build" --target bishengir-opt bishengir-compile llvm-config --parallel "$jobs"
     grep -q '^#define BSPUB_DAVINCI_BISHENGIR 1' "$build/tools/mlir/include/mlir/Config/mlir-config.h"
-    assets=("$cann"/tools/bishengir/lib/*c310*.bc "$cann"/tools/bishengir/lib/host.*.bc)
+    assets_dir=$(realpath "${CANN_BISHENGIR_LIB:-"$cann/tools/bishengir/lib"}")
+    assets=("$assets_dir"/*c310*.bc "$assets_dir"/host.*.bc)
     for asset in "${assets[@]}"; do
-      [[ -f "$asset" ]]
+      if [[ ! -f "$asset" || ! -r "$asset" ]]; then
+        echo "Cannot read CANN bitcode: $asset" >&2
+        exit 1
+      fi
+    done
+    for asset in "${assets[@]}"; do
       dest="$build/lib/${asset##*/}"
       [[ -e "$dest" ]] || ln -s -- "$asset" "$dest"
       cmp -s -- "$asset" "$dest"
@@ -94,20 +100,22 @@ case "$mode" in
       -DLLVM_DIR="$sdk/lib/cmake/llvm" -DMLIR_DIR="$sdk/lib/cmake/mlir" \
       -DTRITON_WHEEL_DIR="$build/wheel/triton" -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$build/wheel/triton/_C"
     cmake --build "$build" --target triton triton-opt triton-mlir-opt --parallel "$jobs"
-    binding="$src/python/triton/_C/libtriton.so"
-    backend="$src/python/triton/backends/ascend"
-    for link in "$binding" "$backend"; do
-      if [[ $link == "$binding" ]]; then
-        target="$build/wheel/triton/_C/libtriton.so"
-      else
-        target="$src/third_party/ascend/backend"
-      fi
+    python_root="$src/python/triton"
+    ascend="$src/third_party/ascend"
+    for spec in "_C/libtriton.so:$build/wheel/triton/_C/libtriton.so" \
+                "backends/ascend:$ascend/backend" \
+                "spec/ascend:$ascend/spec" \
+                "language/extra/cann:$ascend/language/cann" \
+                "language/extra/kernels:$ascend/language/kernels"; do
+      link="$python_root/${spec%%:*}"
+      target="${spec#*:}"
       [[ -e "$target" ]]
       if [[ ! -e "$link" && ! -L "$link" ]]; then
         ln -s -- "$target" "$link"
       fi
       [[ $(realpath "$link") == $(realpath "$target") ]]
     done
+    printf "%s" ascend >"$python_root/FLAGTREE_BACKEND"
     find "$build" -type f \( -name libtriton.so -o -name triton-opt -o -name triton-mlir-opt \) -print0 |
       sort -z | xargs -0 -r sha256sum >"$work/producer.sha256"
     test -s "$work/producer.sha256"

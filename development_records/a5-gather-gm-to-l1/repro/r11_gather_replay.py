@@ -18,18 +18,18 @@ from triton.language.extra.cann.extension import custom_op
 src = Path(os.environ["R11_FLAGTREE"]).resolve()
 assert Path(triton.__file__).resolve().is_relative_to(src)
 assert Path(libtriton.__file__).resolve().is_relative_to(Path(os.environ["TRITON_BUILD_DIR"]).resolve())
-from triton.backends.ascend.utils import _get_bishengir_opt_path, _get_npucompiler_path
-tool_root = Path(os.environ["R7_BISHENGIR_ROOT"]).resolve()
-for pick in (_get_bishengir_opt_path, _get_npucompiler_path):
-    path, _env = pick()
-    resolved = Path(path).resolve()
-    assert resolved.is_relative_to(tool_root), resolved
-    print("JIT compiler tool", resolved, flush=True)
-
 producer_only = os.environ.get("R11_PRODUCER_ONLY") == "1"
 if producer_only:
     target = GPUTarget("npu", "Ascend950DT_9582", 0)
 else:
+    from triton.backends.ascend.utils import _get_bishengir_opt_path, _get_npucompiler_path
+
+    tool_root = Path(os.environ["R7_BISHENGIR_ROOT"]).resolve()
+    for pick in (_get_bishengir_opt_path, _get_npucompiler_path):
+        path, _env = pick()
+        resolved = Path(path).resolve()
+        assert resolved.is_relative_to(tool_root), resolved
+        print("JIT compiler tool", resolved, flush=True)
     assert torch.npu.device_count() == 1
     torch.npu.set_device(0)
     target = triton.runtime.driver.active.get_current_target()

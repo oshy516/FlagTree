@@ -43,3 +43,9 @@ The producer-only R11 probe used three fresh processes with no NPU launch and st
 ## R12 · Expanded Gather checks
 
 The c310 production bitcode target now includes both Gather L1 device variants. The Registry gate and the tutorial skip remain pending formal JIT. Use RESTORE_A5.md and pass --tile 32 --cols 64 when generating the fixtures. Set R12_TILE_SIZE=32 and R12_COLS=64 for the device replay. The harness checks consecutive, discrete, mixed, repeated, reverse and boundary indices for each dtype.
+
+## R13 · x86_64 restore and consumer build
+
+See R13_A5_RESTORE_REPORT.md for verified components and the remaining validation matrix. The consumer still uses compiler pin `efb7141581c009bbd1d676b18941ed15ede62a68` and LLVM 19 pin `06913395ef8aca66a9814723f4ccc616570b0fed`. Apply `r13-skew-shape-dependency.patch` after the existing patch series. It connects the generated loop-shape table to the object that reads it. Use the existing CMake build and the same lock to resume, with at most eight jobs.
+
+The x86_64 CANN 9.2.1 package supplies ten consumer link assets in its AscendNPU-IR 2.0.0 payload. Stage the verified project-local files with `CANN_BISHENGIR_LIB`. The FlagTree producer and device bitcode are already built. Three isolated CPU-side TTIR checks reproduced heap corruption. Keep the public c310 gate and run device replay only after the offline ABI check and a fresh idle-device check.

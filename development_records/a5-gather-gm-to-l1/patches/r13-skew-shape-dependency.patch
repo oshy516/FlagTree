@@ -1,0 +1,13 @@
+diff --git a/bishengir/lib/Dialect/HIVM/Transforms/CMakeLists.txt b/bishengir/lib/Dialect/HIVM/Transforms/CMakeLists.txt
+index eb9d3f0..88ab302 100644
+--- a/bishengir/lib/Dialect/HIVM/Transforms/CMakeLists.txt
++++ b/bishengir/lib/Dialect/HIVM/Transforms/CMakeLists.txt
+@@ -206,6 +206,8 @@ if(Python3_Interpreter_FOUND)
+     COMMENT "Generating loop-shape fingerprints")
+   add_custom_target(BiShengIRSkewShapeTable DEPENDS ${SKEW_SHAPE_TABLE})
+   add_dependencies(BiShengIRHIVMTransforms BiShengIRSkewShapeTable)
++  set_property(SOURCE ../Utils/ShapeRegistry.cpp APPEND PROPERTY
++    OBJECT_DEPENDS "${SKEW_SHAPE_TABLE}")
+ else()
+   file(WRITE ${SKEW_SHAPE_TABLE}
+        "namespace {\nconstexpr unsigned kSpanKeyCount = 0;\nconstexpr uint64_t kSpanKeys[kSpanKeyCount] = {0ULL};\n}\n")

@@ -16,9 +16,11 @@ Use a fresh working directory on AArch64 or x86_64 with CMake, Ninja, GCC, Pytho
 
 ## Build from source
 
-1. Check out the FlagTree branch and a separate AscendNPU-IR tree at the actual compiler pin. Run `bash repro/restore_a5.sh consumer WORK COMPILER_CHECKOUT CANN_ROOT 8` from this records directory. The script starts at the LLVM source tree, with no historical CMake cache. It applies `pinned-compiler.patch`, `r7-matmul-namespace.patch`, `r8-arith-aptype-gcc.patch`, `r9-static-link.patch`, and `r11-gather-cbuf-abi.patch` in order. The GitCode TCB patch is for its own baseline.
+1. Check out the FlagTree branch and a separate AscendNPU-IR tree at the actual compiler pin. Run `bash repro/restore_a5.sh consumer WORK COMPILER_CHECKOUT CANN_ROOT 8` from this records directory. The script starts at the LLVM source tree, with no historical CMake cache. It applies `pinned-compiler.patch`, `r7-matmul-namespace.patch`, `r8-arith-aptype-gcc.patch`, `r9-static-link.patch`, `r11-gather-cbuf-abi.patch`, and `r13-skew-shape-dependency.patch` in order. The GitCode TCB patch is for its own baseline.
 2. Run `bash repro/restore_a5.sh producer WORK FLAGTREE_CHECKOUT LLVM22_SDK PYTHON CANN_ROOT 8`. The script uses the explicit Python interpreter and LLVM 22 prefix. Prepare the producer source dependencies first, including the AscendNPU-IR packaging pin and FLIR for CommonIR. Install the matching Ascend backend libdevice at the path reported by get_libdevice().
-3. Keep the two invocations serialized or use the same work directory lock. The restore script accepts 1–8 jobs and defaults to 8. Use the two tools from the same consumer prefix. The script stages CANN c310 meta-op bitcode in its lib directory and emits separate SHA256 manifests for producer and consumer.
+3. Keep the two invocations serialized or use the same work directory lock. The restore script accepts 1–8 jobs and defaults to 8. Use the two tools from the same consumer prefix. Set `CANN_BISHENGIR_LIB` to a separately extracted and verified CANN bitcode directory when the installed SDK files are unreadable. The script stages CANN c310 meta-op bitcode in its lib directory and emits separate SHA256 manifests for producer and consumer.
+
+For an interrupted consumer build, reuse its configured build directory. The R13 patch gives `ShapeRegistry.cpp` a direct dependency on the header produced by `BiShengIRSkewShapeTable`. To check the repair independently, build that target in the existing build directory before retrying the consumer and use `ninja -t query` on the failing object to confirm the generated-header dependency. Run the checks under the same build lock with at most eight jobs.
 
 ## Artifacts and verification
 
@@ -64,6 +66,6 @@ bash repro/replay_gather_device.sh "$FLAGTREE" "$PRODUCER" "$PYTHON" "$CONSUMER"
 
 The two synthetic fixtures passed offline ABI checks. The serial hardware replay ran the FP16 and BF16 variants on A5 using the AIC bitcode and AIC launch metadata, with three launches per index pattern. ARTIFACTS_A5.sha256 records reference hashes for the inputs and offline outputs. Rebuilding on a different path or toolchain can change output hashes. Use the per-run manifests to check the actual selected inputs and outputs.
 
-The standalone producer probe in `repro/r11_gather_replay.py` runs with `R11_PRODUCER_ONLY=1` and a fresh TRITON_CACHE_DIR. Pass the same flags and Python paths as the replay launcher, together with R11_FLAGTREE, TRITON_BUILD_DIR, R7_BISHENGIR_ROOT and R11_GATHER_BC. It stops at the TTIR boundary and performs no NPU launch.
+The standalone producer probe in `repro/r11_gather_replay.py` runs with `R11_PRODUCER_ONLY=1` and a fresh TRITON_CACHE_DIR. Pass the same Python paths as the replay launcher, together with R11_FLAGTREE, TRITON_BUILD_DIR and R11_GATHER_BC. The producer-only probe does not invoke the consumer tools. It stops at the TTIR boundary and performs no NPU launch.
 
 For the R12 32x64 regression, append `--tile 32 --cols 64` to each fixture-generator invocation above and set `R12_TILE_SIZE=32 R12_COLS=64` for the replay. The replay checks six index patterns. The build target `AscendCustomOpsBitcode` includes both AIC-only and Mix Gather L1 bitcode in the c310 family asset. Keep the formal Registry gate until the normal JIT and device launch metadata are validated.
