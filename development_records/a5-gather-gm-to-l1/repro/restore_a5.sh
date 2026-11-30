@@ -11,12 +11,16 @@ work=$(realpath -m "$2")
 src=$(realpath "$3")
 records=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 case "$mode" in
-  consumer) [[ $# == 4 || $# == 5 ]] || usage; cann=$(realpath "$4"); jobs=${5:-16} ;;
-  producer) [[ $# == 6 || $# == 7 ]] || usage; sdk=$(realpath "$4"); python=$(realpath -s "$5"); cann=$(realpath "$6"); jobs=${7:-16} ;;
+  consumer) [[ $# == 4 || $# == 5 ]] || usage; cann=$(realpath "$4"); jobs=${5:-8} ;;
+  producer) [[ $# == 6 || $# == 7 ]] || usage; sdk=$(realpath "$4"); python=$(realpath -s "$5"); cann=$(realpath "$6"); jobs=${7:-8} ;;
   *) usage ;;
 esac
-[[ $jobs =~ ^(1[6-9]|2[0-9]|3[0-2])$ ]]
-[[ $(uname -m) == aarch64 ]]
+[[ $jobs =~ ^[1-8]$ ]] || usage
+case "$(uname -m)" in
+  aarch64) host_target=AArch64 ;;
+  x86_64) host_target=X86 ;;
+  *) echo "Unsupported host architecture: $(uname -m)" >&2; exit 2 ;;
+esac
 [[ -f $cann/set_env.sh ]]
 set +u
 source "$cann/set_env.sh"
@@ -26,14 +30,18 @@ mkdir -p "$work"
 exec 9>"$work/.build.lock"
 flock -n 9
 ulimit -c 0
+export CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
+export MAX_JOBS="$jobs"
 
 case "$mode" in
   consumer)
     pin=efb7141581c009bbd1d676b18941ed15ede62a68
     llvm19=06913395ef8aca66a9814723f4ccc616570b0fed
     [[ $(git -C "$src" rev-parse HEAD) == "$pin" ]]
-    git -C "$src" submodule update --init third-party/llvm-project
     llvm="$src/third-party/llvm-project"
+    if [[ $(git -C "$llvm" rev-parse HEAD 2>/dev/null) != "$llvm19" ]]; then
+      git -C "$src" submodule update --init third-party/llvm-project
+    fi
     [[ $(git -C "$llvm" rev-parse HEAD) == "$llvm19" ]]
     for patch in pinned-compiler r7-matmul-namespace r8-arith-aptype-gcc r9-static-link r11-gather-cbuf-abi; do
       patch="$records/patches/$patch.patch"
@@ -45,7 +53,7 @@ case "$mode" in
     build="$work/llvm19-bishengir"
     cmake -S "$llvm/llvm" -B "$build" -G Ninja \
       -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$work/llvm19-sdk" \
-      -DLLVM_ENABLE_PROJECTS=mlir -DLLVM_TARGETS_TO_BUILD=AArch64 \
+      -DLLVM_ENABLE_PROJECTS=mlir -DLLVM_TARGETS_TO_BUILD="$host_target" \
       -DLLVM_ENABLE_ASSERTIONS=ON -DLLVM_ENABLE_RTTI=OFF -DLLVM_PARALLEL_LINK_JOBS=1 \
       -DLLVM_BSPUB_DAVINCI=ON -DLLVM_BSPUB_DAVINCI_BISHENGIR=ON \
       -DBSPUB_DAVINCI_BISHENGIR=ON -DLLVM_BSPUB_DAVINCI_BISHENGIR_A5=ON \

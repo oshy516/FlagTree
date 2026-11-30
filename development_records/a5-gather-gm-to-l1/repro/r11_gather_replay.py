@@ -126,6 +126,7 @@ for dtype, tl_dtype in [dtypes[dtype_name]]:
             result = torch.full((tile, tile), float("nan"), dtype=torch.float32, device="npu")
             expected = query_cpu.float() @ src_cpu[ids].float().T
             print("GATHER_CASE", dtype, tile, cols, pattern, flush=True)
+            max_abs_error = 0.0
             for _ in range(3):
                 result.fill_(float("nan"))
                 kernel = fn[(1,)](src, index, query, result, NUM_ROWS=rows, TILE_SIZE=tile, D=cols,
@@ -133,6 +134,6 @@ for dtype, tl_dtype in [dtypes[dtype_name]]:
                 torch.npu.synchronize()
                 actual = result.cpu()
                 torch.testing.assert_close(actual, expected, rtol=1e-3, atol=1e-3)
+                max_abs_error = max(max_abs_error, (actual - expected).abs().max().item())
             assert kernel.asm["npubin"].startswith(b"\x7fELF")
-            print("GATHER_DEVICE_PASS", True,
-                  (actual-expected).abs().max().item(), flush=True)
+            print("GATHER_DEVICE_PASS", True, max_abs_error, flush=True)

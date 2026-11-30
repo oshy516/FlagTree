@@ -12,13 +12,13 @@
 | Other compiler gitlinks | shmem `6aad41fd93cf17c0e0a7cc87f531ecf455d622e8`, torch-mlir `5e9c503194b644ef53e3f788ade7afc76ce269e4`. The host tool build initializes only LLVM. |
 | Runtime and device assets | CANN 9.2.1 AArch64, `Ascend950DT_9582` / c310. |
 
-Use a fresh AArch64 working directory, with CMake, Ninja, GCC, Python 3.12, pybind11 and a matched torch / torch_npu environment. Set CANN_ROOT to the CANN version directory containing set_env.sh and tools/bishengir/lib. Use the LLVM 22 SDK identified by the FlagTree pin, with headers, libraries and LLVM/MLIR CMake exports. An LLVM major version check alone does not establish the SDK pin.
+Use a fresh working directory on AArch64 or x86_64 with CMake, Ninja, GCC, Python, pybind11 and a matched torch / torch_npu environment. The original AArch64 setup used Python 3.12. Select the LLVM 22 SDK for the current host architecture and verify its embedded revision. Set CANN_ROOT to the CANN version directory containing set_env.sh and tools/bishengir/lib. Use the LLVM 22 SDK identified by the FlagTree pin, with headers, libraries and LLVM/MLIR CMake exports. An LLVM major version check alone does not establish the SDK pin.
 
 ## Build from source
 
-1. Check out the FlagTree branch and a separate AscendNPU-IR tree at the actual compiler pin. Run `bash repro/restore_a5.sh consumer WORK COMPILER_CHECKOUT CANN_ROOT 16` from this records directory. The script starts at the LLVM source tree, with no historical CMake cache. It applies `pinned-compiler.patch`, `r7-matmul-namespace.patch`, `r8-arith-aptype-gcc.patch`, `r9-static-link.patch`, and `r11-gather-cbuf-abi.patch` in order. The GitCode TCB patch is for its own baseline.
-2. Run `bash repro/restore_a5.sh producer WORK FLAGTREE_CHECKOUT LLVM22_SDK PYTHON CANN_ROOT 16`. The script uses the explicit Python interpreter and LLVM 22 prefix. Follow the checkout's producer dependency declarations for optional features. Install the matching Ascend backend libdevice at the path reported by get_libdevice().
-3. Keep the two invocations serialized or use the same work directory lock. The scripts accept 16–32 jobs. Use the two tools from the same consumer prefix. The script stages CANN c310 meta-op bitcode in its lib directory and emits separate SHA256 manifests for producer and consumer.
+1. Check out the FlagTree branch and a separate AscendNPU-IR tree at the actual compiler pin. Run `bash repro/restore_a5.sh consumer WORK COMPILER_CHECKOUT CANN_ROOT 8` from this records directory. The script starts at the LLVM source tree, with no historical CMake cache. It applies `pinned-compiler.patch`, `r7-matmul-namespace.patch`, `r8-arith-aptype-gcc.patch`, `r9-static-link.patch`, and `r11-gather-cbuf-abi.patch` in order. The GitCode TCB patch is for its own baseline.
+2. Run `bash repro/restore_a5.sh producer WORK FLAGTREE_CHECKOUT LLVM22_SDK PYTHON CANN_ROOT 8`. The script uses the explicit Python interpreter and LLVM 22 prefix. Prepare the producer source dependencies first, including the AscendNPU-IR packaging pin and FLIR for CommonIR. Install the matching Ascend backend libdevice at the path reported by get_libdevice().
+3. Keep the two invocations serialized or use the same work directory lock. The restore script accepts 1–8 jobs and defaults to 8. Use the two tools from the same consumer prefix. The script stages CANN c310 meta-op bitcode in its lib directory and emits separate SHA256 manifests for producer and consumer.
 
 ## Artifacts and verification
 
