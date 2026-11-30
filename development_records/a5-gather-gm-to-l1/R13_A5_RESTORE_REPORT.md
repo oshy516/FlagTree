@@ -27,10 +27,12 @@
 | 验证层 | 本轮状态 |
 | --- | --- |
 | FlagTree native extension / producer tools | 已构建并实际导入 FlagTree 3.6.0，对两个 LLVM 22 producer 工具和扩展完成本地 SHA256 校验。两种尺寸均已生成 generic adapter。 |
-| LLVM 19 patched consumer | 修复失败对象后沿用同一构建目录和锁继续增量构建。 |
-| TCB、Split、PlanMemory、CustomOp lowering ABI | 已生成 FP16/BF16 × 两种尺寸的四份输入 fixture。尚无本次编译的 pass dump。最终 SSA 和四维 CBUF 检查待执行。 |
-| FP16/BF16 完整离线链接 | 正式 c310 包内的 LLVM bitcode 链接已通过。HIVM 到目标 ELF 的离线链接仍需 patched consumer 和可读的 CANN 资产。 |
-| adapter 实机回放 | 未运行。设备枚举映射为逻辑 0/1/2 对应物理 0/1/2，三张卡均显示 `Ascend950PR`。最近一轮检查三张卡均有进程，两张卡报告 `Alarm`。分配和空闲窗口待确认。 |
-| 普通 Python/JIT | 三次无设备 TTIR 探针使用独立 Python 进程和空缓存，均出现 glibc 堆损坏报错并返回超时码 124。第 1 次在到达 TTIR 边界后报错，第 2、3 次未打印到达标记。完整端到端 JIT 待实机复核。 |
+| LLVM 19 patched consumer | 增量构建退出码 0。实际执行工作区内的 `bishengir-opt` 和 `bishengir-compile` 均报告 BiShengIR 2.0.0、compiler `efb7141581c0` 和 LLVM 19.1.7 `06913395ef8a`。两套工具及十个库均通过本轮 SHA256 校验；构建前缀的库链接解析到项目内的 CANN 提取目录。 |
+| TCB、Split、PlanMemory、CustomOp lowering ABI | 通过。独立 TCB fixture 标记 Gather 的 CBUF，八份 pass dump 均覆盖 TCB、Split 和 PlanMemoryRegBase。最终 Gather 输出与 MMAD 的 B 输入为同一个 CBUF SSA 值，两个标量均为 i64。16×32 的 NZ 形状为 2×1×16×16，32×64 为 4×2×16×16。唯一的 ND2NZ 转换 query 输入，未观察到 Gather 输出的 GM 中转。 |
+| FP16/BF16 完整离线链接 | 通过。FP16/BF16 × 16×32/32×64 × 独立 AIC 资产/正式 c310 包，八个合成用例均生成可校验的目标 ELF。正式包同时包含 Mix 导出，本轮合成用例覆盖 AIC 执行路径。 |
+| adapter 实机回放 | 未运行。设备枚举映射为逻辑 0/1/2 对应物理 0/1/2，三张卡均显示 `Ascend950PR`。最近一轮检查三张卡均有进程，两张卡报告 `Alarm`。0、1、2 号卡均已确认分配；重复检查均未找到健康且空闲的卡。已有两种尺寸的 generic adapter 和对应离线校验文件，实机运行命令见 RESTORE_A5.md。 |
+| 普通 Python/JIT | 三次无设备 TTIR 探针使用独立 Python 进程和空缓存，均出现 glibc 堆损坏报错并返回超时码 124。第 1 次在到达 TTIR 边界后报错，第 2、3 次未打印到达标记。另三次保留标准编译阶段的 FP16 正式 JIT 编译探针使用独立进程和空缓存，进程内临时放行 c310。三次均未生成 ELF，退出码依次为 137、124、124。第 1 次段错误后由超时器强制结束，第 2 次报告 PassManager 错误及 double free/corruption，第 3 次报告 corrupted size。探针未启动设备。 |
 
 设备验收矩阵为 FP16/BF16 × `(16,32)`、`(32,64)` × 连续、离散、混合、重复、逆序、边界索引 × 3 次，共 72 次。各结果应与 PyTorch 参考比较，按每组 3 次的最大绝对误差记录。本轮实机误差无样本，无法报告数值。c310 公共门控保留。
+
+本轮迁移已独立复现构建与离线 ABI。实机回归仍待健康空闲卡，正式 JIT 编译稳定性复测未通过。

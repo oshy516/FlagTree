@@ -69,3 +69,17 @@ The two synthetic fixtures passed offline ABI checks. The serial hardware replay
 The standalone producer probe in `repro/r11_gather_replay.py` runs with `R11_PRODUCER_ONLY=1` and a fresh TRITON_CACHE_DIR. Pass the same Python paths as the replay launcher, together with R11_FLAGTREE, TRITON_BUILD_DIR and R11_GATHER_BC. The producer-only probe does not invoke the consumer tools. It stops at the TTIR boundary and performs no NPU launch.
 
 For the R12 32x64 regression, append `--tile 32 --cols 64` to each fixture-generator invocation above and set `R12_TILE_SIZE=32 R12_COLS=64` for the replay. The replay checks six index patterns. The build target `AscendCustomOpsBitcode` includes both AIC-only and Mix Gather L1 bitcode in the c310 family asset. Keep the formal Registry gate until the normal JIT and device launch metadata are validated.
+
+### Replay the completed R13 offline matrix
+
+With the project root in `R13` and the existing records directory as the current directory, use the checked offline inputs and adapters. Set `NPU_ID` to an assigned, healthy and idle physical device. The replay script checks the offline artifact hashes and device occupancy before launching each dtype. Run the two shapes serially.
+
+```bash
+for shape in 16x32 32x64; do
+  R12_TILE_SIZE=${shape%x*} R12_COLS=${shape#*x} \
+    bash repro/replay_gather_device.sh "$R13/FlagTree" "$R13/build/flagtree" \
+      "$PYTHON" "$R13/build/llvm19-bishengir" "$CANN_ROOT" \
+      "$R13/assets/gather-normal.bc" "$R13/fixtures/fp16-$shape.ttadapter" \
+      "$R13/build/r13-offline/$shape/standalone" "$DEVICE_LOGS/$shape" "$NPU_ID" || break
+done
+```
