@@ -74,3 +74,36 @@ FP16 AIC、BF16 AIC、FP16 Mix、BF16 Mix 均未启动，两个尺寸共 0 次�
 按物理 NPU 2、NPU 1 的顺序执行 FP16 AIC 16×32，使用 SHA256 校验通过的现有 master ELF。两张卡均识别 Ascend950PR_9579，并进入连续索引用例的首次 launch 调用。首轮临时适配缺少 launcher 所需的启动元数据，NPU 2 进程退出 124，NPU 1 退出 1。补齐临时适配后，两张卡均读入既有 ELF，进程在首次 launch 调用后超时退出 124。日志未确认内核已提交或同步成功，未产生数值误差。
 
 其余索引模式、BF16 AIC、FP16/BF16 Mix 和全部 32×64 用例未执行。当前已有 ELF 仅覆盖 AIC。日志在本地 `build/r15-validation/direct.kHuXSE/`，修正后运行对应 `launch-npu*-16x32-fp16.log` 和 `.exit`。
+
+## R16 · R14 与 master 的回放对照
+
+R14 的实际 consumer 是 patched pin `efb7141581c0` 和 LLVM 19.1.7 `06913395ef8a`。R14 后来整理的 release/v2.0.x PR 候选是另一棵工作树。master 使用 `6200a4a0f345` 和 LLVM 19.1.7 `5ff425258dfa`。两边复用 FlagTree 3.6 producer（LLVM 22 `f6ded0be`）、CANN 9.2.1 及同一 `gather-normal.bc`。R14 日志确认使用物理 2、逻辑 0、Ascend950PR_9579 和原回放入口。
+
+可从日志和缓存复原当时的 FP16 16×32 回放配置。以下是原入口的单尺寸调用，该入口会依次跑两个 dtype。会话其余环境变量没有完整快照。
+
+```bash
+cd "$HOME/workspace/r13-a5"
+root="$PWD"
+export PATH="$root/build/llvm19-bishengir/bin:$root/build/flagtree/third_party/ascend/bin:$PATH"
+export R13_TARGET=Ascend950PR_9579 R13_ALLOW_SHARED_DEVICE=1
+export TORCH_DEVICE_BACKEND_AUTOLOAD=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+R12_TILE_SIZE=16 R12_COLS=32 bash \
+  "$root/FlagTree/development_records/a5-gather-gm-to-l1/repro/replay_gather_device.sh" \
+  "$root/FlagTree" "$root/build/flagtree" "$HOME/.venvs/tla-build-A/bin/python" \
+  "$root/build/llvm19-bishengir" /data/mcl/Ascend-9.2.1/cann-9.2.1 \
+  "$root/assets/gather-normal.bc" "$root/build/r13-pr/16x32/fp16.ttadapter" \
+  "$root/build/r13-pr/16x32" "$root/build/r13-pr/r16-reference" 2
+```
+
+| 检查项 | FP16 AIC 16×32 对照 |
+| --- | --- |
+| 实际 ELF | R14 成功回放缓存的 `.npubin` 与 R14 离线 ELF SHA256 一致，为 `a2b206bb3b43ab7ba67005016366cae1262eb8115a4ba8d493638f701cbe9545`。master 为 `be318c13335a728b6b7504c50f5ea47449b649ca66994b53893276b9e598ebd8`。 |
+| TCB、Split、PlanMemory | 两边经过 TCB 和 Split，最终 module/func 为 AIC。master 将 PlanMemoryRegBase 合并为 PlanMemory，并添加 UB bank group 数量属性。 |
+| Gather ABI | 同一 `custom_gather_gm_to_l1_half`，依次传入 GM FP16 源、GM i32 索引、i64 16、i64 32 和 CBUF 目标。源 strides 为 [32,1]，索引为 [1,1]。 |
+| CBUF 与 MMAD | Gather CBUF 基址字节偏移 0，描述符为 identity layout、shape [2,1,16,16]，元素 strides [256,256,16,1]。query CBUF 基址字节偏移 1024。两边 MMAD 对 Gather CBUF 使用同一 SSA 值，无 Gather GM 中转。 |
+| ELF 与符号 | 两者均为 elf64-hiipu、hiipu64、相同入口 `gather_gm_to_l1_dot_kernel` 和 64 字节参数区。master 入口大小为 0x29c，R14 为 0x214，master 留下独立 MMAD helper，ELF 的 ascend.meta 也有字节差异。 |
+| Launcher | R14 缓存记录 `aic` / `simd`、tensor kinds [0,1]、AutoBlockify 开、无 grid mapping 或 persistent cap。原 launcher 使用当前设备 stream，按后端选择 ACL 或 RT API，并由回放用 `torch.npu.synchronize()` 后比较输出。回放未自建 timing event。历史日志未记录底层 API 返回码或 stream handle。R15 超时使用临时 ELF 注入并重建 metadata，未复用这个成功缓存。 |
+
+R14 原日志的 FP16 16×32 六个索引均在每组三次同步后通过，最大误差 0.0。R15 的最后可证实阶段是 Python 进入 launch 调用并读取 ELF。日志未记录底层 binary load、enqueue 或同步的返回值，无法进一步归因。当前 NPU 2 和 1 都处于 100% 利用率，且明确报告 AIV 不可修复错误与服务超时。因此本轮控制组和目标组均未执行，没有新的 launch 返回、同步或误差数据。
+
+本轮没有证据要求改 master Gather lowering。当前可见差异是 master 的机器码和 ELF metadata、临时回放构造的 launcher metadata，以及设备状态。待有合适设备时，先用成功的 FP16 缓存及原生 launcher 复现一个索引，再复制同一缓存并只替换 ELF。记录 binary load、enqueue、synchronize 各自的返回，再判断是否需修复 kernel 生成或 launcher 适配。BF16、32×64 和 Mix 仍待这组对照完成。完整 IR 与 ELF 差异保存在本地 `build/r15-validation/r16-compare/`。
