@@ -68,3 +68,9 @@ NPU 0 启动前复查时利用率升至 100%，详情报告驱动不可恢复错
 按优先顺序检查 NPU 2 和 NPU 1，两张卡的利用率均为 100%，HBM 使用率分别为 7% 和 6%。两张卡均明确报告 AIV 模块不可修复错误和服务超时。NPU 2 另报 HBMA 配置错误，NPU 1 另报 HWTS/Stars-TS 总线错误。两张卡均在启动前触发设备故障停止条件。
 
 FP16 AIC、BF16 AIC、FP16 Mix、BF16 Mix 均未启动，两个尺寸共 0 次设备执行，无同步结果、数值误差或测试进程退出码。现有四个 AIC ELF 保留。原始设备与进程快照保存在本地 `build/r15-validation/device-check.knILHg/`。
+
+### R15 master 现有 ELF 直连回放
+
+按物理 NPU 2、NPU 1 的顺序执行 FP16 AIC 16×32，使用 SHA256 校验通过的现有 master ELF。两张卡均识别 Ascend950PR_9579，并进入连续索引用例的首次 launch 调用。首轮临时适配缺少 launcher 所需的启动元数据，NPU 2 进程退出 124，NPU 1 退出 1。补齐临时适配后，两张卡均读入既有 ELF，进程在首次 launch 调用后超时退出 124。日志未确认内核已提交或同步成功，未产生数值误差。
+
+其余索引模式、BF16 AIC、FP16/BF16 Mix 和全部 32×64 用例未执行。当前已有 ELF 仅覆盖 AIC。日志在本地 `build/r15-validation/direct.kHuXSE/`，修正后运行对应 `launch-npu*-16x32-fp16.log` 和 `.exit`。
