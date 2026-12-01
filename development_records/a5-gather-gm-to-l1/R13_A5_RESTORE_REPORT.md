@@ -56,3 +56,9 @@
 
 - **性能** 新 MixCV 处理 UB 基线时在 Split 后留下未写入的 CBUF 分配，触发 `read before first write`。同一 950PR FP16 16×32 UB fixture 使用 legacy MixCV 生成 ELF，最终 IR 显示 UB 写入 GM workspace，AIC 再加载到 L1。手工对照比较这条 legacy 路径和直接 GM→L1，包含相同 MMAD。benchmark 命令见 RESTORE_A5.md。尚无实机性能数据。
 - **独立 JIT 问题** 历史 PR #1767 的普通 `tl.dot` 日志已经记录 `double free or corruption`，证明该症状曾在没有 Gather 的普通算子中出现。R14 使用现有 950PR producer 对普通 `tl.dot` 做三次无设备编译探针，退出码均为 124，未得到新的 allocator 诊断或 ELF。两次环境的结果不能定位同一根因。
+
+## R15 master 共享卡复查
+
+2026-12-01 15:42（UTC+8）按约 10 秒间隔采样三次。NPU 0 三次利用率均为 0%，HBM 使用量为 9716、9716、9717 MiB，总容量 131072 MiB。NPU 1 和 2 三次利用率均为 100%。三张卡健康状态均为 Alarm。
+
+NPU 0 启动前复查时利用率升至 100%，详情报告驱动不可恢复错误、AIV 模块不可修复错误和服务超时（8C4BA00C、80CB8001、80CB800A）。按硬件异常停止条件结束本轮。AIC 和 Mix 实机均未启动，执行次数为 0，暂无新同步或数值误差结果。三次原始采样含进程列表，保存在本地 `build/r15-validation/shared.zu8ho4/`。
