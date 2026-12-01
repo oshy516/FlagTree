@@ -107,3 +107,13 @@ R12_TILE_SIZE=16 R12_COLS=32 bash \
 R14 原日志的 FP16 16×32 六个索引均在每组三次同步后通过，最大误差 0.0。R15 的最后可证实阶段是 Python 进入 launch 调用并读取 ELF。日志未记录底层 binary load、enqueue 或同步的返回值，无法进一步归因。当前 NPU 2 和 1 都处于 100% 利用率，且明确报告 AIV 不可修复错误与服务超时。因此本轮控制组和目标组均未执行，没有新的 launch 返回、同步或误差数据。
 
 本轮没有证据要求改 master Gather lowering。当前可见差异是 master 的机器码和 ELF metadata、临时回放构造的 launcher metadata，以及设备状态。待有合适设备时，先用成功的 FP16 缓存及原生 launcher 复现一个索引，再复制同一缓存并只替换 ELF。记录 binary load、enqueue、synchronize 各自的返回，再判断是否需修复 kernel 生成或 launcher 适配。BF16、32×64 和 Mix 仍待这组对照完成。完整 IR 与 ELF 差异保存在本地 `build/r15-validation/r16-compare/`。
+
+## R17 · ELF 指令和启动阶段对照
+
+R14 成功缓存与 R14 离线 ELF 哈希一致。使用同一 CANN 9.2.1 llvm-objdump 反汇编 R14 和 master，结果及差异保存在本地 `build/r15-validation/r17-compare/`。两版均为 hiipu64，ELF entry 为 0，flags 为 0x9a0000，runtime 按同名 kernel 符号取入口，参数区均为 64 B，数据段均为 0xf10 B。master 的可执行段从 0x438 增至 0x7c8，text relocation 从两条增至三条，Ascend metadata 中一个 32 位值从 0x208 变为 0x378。通用 readelf 对两版 vendor note 都报格式警告，该字节差异的语义尚未确认。
+
+Gather 符号两版均为 500 B，指令字哈希不同，反汇编引用的 X 寄存器集合相同。入口从 532 增至 668 B，master 入口额外引用 X21；master 增加 784 B 的独立 MMAD helper。寄存器引用集合不能用来推断硬件分配数量、spill 或 occupancy。当前 loader 给通用接口的寄存器和 spill 字段返回 0，暂无实际资源用量证据。代码段、重定位和 vendor metadata 是加载阶段的对照点，入口与 MMAD 指令则需通过实际执行对照。
+
+R14 原成功缓存保存 AIC/SIMD、参数类型顺序、tensor kinds [0,1]、AutoBlockify 开、无网格重映射，回放为 grid (1,) 的四个 tensor 指针和固定 16×32 常量。R15 首次临时回放缺少 AutoBlockify 元数据，明确在创建 launcher 时失败，早于 binary load。临时补齐两个布尔量后的超时仅记录了 Python launch 入口及 ELF 读取。原 launcher 的后续阶段依次为创建 launcher、load_binary、当前 stream enqueue、torch.npu.synchronize、回读并与 PyTorch 比较。受控对照应使用原缓存和原 launcher，复制缓存后只替换 ELF，以 load start/end、launch enter/exit 和同步前后标记确定边界。异步路径的 launch 返回只证明宿主调用返回，设备完成仍由同步确认。
+
+本轮一次性复查时 NPU 2 和 1 均为 100% 利用率，仍报告 AIV 不可修复错误和服务超时。两组连续索引单用例暂未执行。R15 补齐元数据后的超时目前无法判定发生在 launcher 初始化、binary load、enqueue 或 device synchronization。没有输出对比或受控 A/B 证据能将其归因于 ELF、runtime 或设备执行。
